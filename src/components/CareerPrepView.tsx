@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Briefcase,
@@ -37,7 +37,16 @@ export function CareerPrepView() {
   const [filter, setFilter] = useState<InterviewFilter>('All');
   const [expandedQuestions, setExpandedQuestions] = useState<Record<number, boolean>>({ 0: true });
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const { loading, slowRequest, error, clearError, run } = useAsyncAction<[boolean], boolean>();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const profile = state.profile;
 
@@ -87,7 +96,10 @@ export function CareerPrepView() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      window.setTimeout(() => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
         setCopiedKey((prev) => (prev === key ? null : prev));
       }, 2200);
     } catch {

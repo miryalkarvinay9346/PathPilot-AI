@@ -1,5 +1,6 @@
 import { SAMPLE_OPPORTUNITIES } from '../data/demoData';
 import type {
+  NavTab,
   Opportunity,
   PathPilotState,
   ProjectIdea,
@@ -9,16 +10,32 @@ import type {
   StudentProfile,
   WeeklyTask,
 } from '../types';
+import { ROADMAP_PHASES } from './constants';
 import { INPUT_LIMITS } from './inputSecurity';
 
-export const ROADMAP_PHASES: RoadmapPhase[] = [
-  'Foundation',
-  'Core skills',
-  'Advanced skills',
-  'Practical projects',
-  'Portfolio development',
-  'Career preparation',
-];
+export { ROADMAP_PHASES };
+
+const READINESS_WEIGHTS = {
+  PROFILE_TARGET: 10,
+  PROFILE_SKILLS_MAX: 5,
+  SKILLS_MAX: 35,
+  SKILLS_NO_GAP_CAP: 20,
+  ROADMAP_MAX: 30,
+  PROJECTS_MAX: 10,
+  PROJECT_EACH: 5,
+  WEEKLY_MAX: 10,
+  STRONG_STAGE_THRESHOLD: 70,
+  MOMENTUM_STAGE_THRESHOLD: 40,
+} as const;
+
+const OPPORTUNITY_MATCH_WEIGHTS = {
+  BASE_SCORE: 40,
+  SKILL_RATIO_WEIGHT: 35,
+  KEYWORD_BONUS_EACH: 6,
+  KEYWORD_BONUS_CAP: 25,
+  SCORE_MIN: 35,
+  SCORE_MAX: 98,
+} as const;
 
 export interface RoadmapProgressResult {
   completedTasks: number;
@@ -133,7 +150,7 @@ export interface ReadinessComponent {
   score: number;
   maxScore: number;
   detail: string;
-  actionTab: PathPilotState['nextBestMove'] extends infer T ? (T extends { targetTab: infer U } ? U : never) : never;
+  actionTab: NavTab;
 }
 
 export interface CareerReadinessBreakdown {
@@ -170,8 +187,8 @@ export function calculateCareerReadinessBreakdown(
   }
 
   // Component 1: Profile & Target Clarity (15 pts)
-  const hasTarget = profile.targetCareer.trim().length > 0 ? 10 : 0;
-  const skillCountPts = Math.min(5, profile.skills.length);
+  const hasTarget = profile.targetCareer.trim().length > 0 ? READINESS_WEIGHTS.PROFILE_TARGET : 0;
+  const skillCountPts = Math.min(READINESS_WEIGHTS.PROFILE_SKILLS_MAX, profile.skills.length);
   const profileScore = hasTarget + skillCountPts;
   const profileDetail =
     hasTarget > 0
@@ -186,19 +203,21 @@ export function calculateCareerReadinessBreakdown(
       const ratio = Math.min(1, item.currentLevel / Math.max(1, item.targetLevel));
       return acc + ratio;
     }, 0);
-    skillScore = Math.round((ratioSum / skillGap.items.length) * 35);
+    skillScore = Math.round((ratioSum / skillGap.items.length) * READINESS_WEIGHTS.SKILLS_MAX);
     const readyCount = skillGap.items.filter((i) => i.currentLevel >= i.targetLevel).length;
     skillDetail = `${readyCount}/${skillGap.items.length} benchmarked skills meet target level`;
   } else if (profile.skills.length > 0) {
     const avgRatio =
       profile.skills.reduce((acc, s) => acc + s.proficiency / 5, 0) / profile.skills.length;
-    skillScore = Math.round(avgRatio * 20);
+    skillScore = Math.round(avgRatio * READINESS_WEIGHTS.SKILLS_NO_GAP_CAP);
     skillDetail = `Baseline from ${profile.skills.length} profile skills (capped at 20/35 until Skill Gap Analysis runs)`;
   }
 
   // Component 3: Roadmap Execution (30 pts)
   const roadmapProgress = calculateRoadmapProgress(roadmap);
-  const roadmapScore = Math.round((roadmapProgress.percentage / 100) * 30);
+  const roadmapScore = Math.round(
+    (roadmapProgress.percentage / 100) * READINESS_WEIGHTS.ROADMAP_MAX
+  );
   const roadmapDetail =
     roadmapProgress.totalTasks > 0
       ? `${roadmapProgress.completedTasks}/${roadmapProgress.totalTasks} roadmap tasks completed (${roadmapProgress.percentage}%)`
@@ -206,15 +225,22 @@ export function calculateCareerReadinessBreakdown(
 
   // Component 4: Portfolio & Weekly Momentum (20 pts)
   const savedCount = projects.filter((p) => p.saved).length;
-  const projectScore = Math.min(10, savedCount * 5);
+  const projectScore = Math.min(
+    READINESS_WEIGHTS.PROJECTS_MAX,
+    savedCount * READINESS_WEIGHTS.PROJECT_EACH
+  );
   const weeklyProgress = calculateWeeklyProgress(weeklyPlan);
-  const weeklyScore = Math.round((weeklyProgress.percentage / 100) * 10);
+  const weeklyScore = Math.round((weeklyProgress.percentage / 100) * READINESS_WEIGHTS.WEEKLY_MAX);
   const momentumScore = projectScore + weeklyScore;
   const momentumDetail = `${savedCount} saved project${savedCount === 1 ? '' : 's'} (${projectScore}/10) + ${weeklyProgress.completed}/${weeklyProgress.total} weekly tasks (${weeklyScore}/10)`;
 
   const total = Math.min(100, Math.max(0, profileScore + skillScore + roadmapScore + momentumScore));
   const stageLabel: CareerReadinessBreakdown['stageLabel'] =
-    total >= 70 ? 'Strong track' : total >= 40 ? 'Building momentum' : 'Early stage';
+    total >= READINESS_WEIGHTS.STRONG_STAGE_THRESHOLD
+      ? 'Strong track'
+      : total >= READINESS_WEIGHTS.MOMENTUM_STAGE_THRESHOLD
+        ? 'Building momentum'
+        : 'Early stage';
 
   const components: ReadinessComponent[] = [
     {
@@ -454,17 +480,214 @@ export function scoreOpportunityMatch(
   const keywords = ['ai', 'ml', 'machine learning', 'python', 'software', 'build', 'code', 'data', 'student', 'beginner'];
   for (const kw of keywords) {
     if (textBlob.includes(kw) && interestTokens.includes(kw)) {
-      interestBonus += 6;
+      interestBonus += OPPORTUNITY_MATCH_WEIGHTS.KEYWORD_BONUS_EACH;
     }
   }
-  interestBonus = Math.min(25, interestBonus);
+  interestBonus = Math.min(OPPORTUNITY_MATCH_WEIGHTS.KEYWORD_BONUS_CAP, interestBonus);
 
-  const baseScore = 40 + Math.round(skillRatio * 35) + interestBonus;
+  const baseScore =
+    OPPORTUNITY_MATCH_WEIGHTS.BASE_SCORE +
+    Math.round(skillRatio * OPPORTUNITY_MATCH_WEIGHTS.SKILL_RATIO_WEIGHT) +
+    interestBonus;
   return {
-    matchScore: Math.min(98, Math.max(35, baseScore)),
+    matchScore: Math.min(
+      OPPORTUNITY_MATCH_WEIGHTS.SCORE_MAX,
+      Math.max(OPPORTUNITY_MATCH_WEIGHTS.SCORE_MIN, baseScore)
+    ),
     matchedSkills,
     missingSkills,
   };
+}
+
+export interface WeeklyBudgetAnalysis {
+  totalPlannedMinutes: number;
+  completedMinutes: number;
+  remainingMinutes: number;
+  weeklyCapacityMinutes: number;
+  dailyLimitMinutes: number;
+  utilizationPct: number;
+  overBudgetTasks: number;
+  status: 'empty' | 'balanced' | 'light' | 'over-daily-limit';
+}
+
+export function analyzeWeeklyBudget(
+  weeklyPlan: WeeklyTask[],
+  hoursPerDay: number
+): WeeklyBudgetAnalysis {
+  const safeHours = Number.isFinite(hoursPerDay) && hoursPerDay > 0 ? hoursPerDay : 2;
+  const dailyLimitMinutes = Math.round(safeHours * 60);
+  const weeklyCapacityMinutes = dailyLimitMinutes * 7;
+
+  if (weeklyPlan.length === 0) {
+    return {
+      totalPlannedMinutes: 0,
+      completedMinutes: 0,
+      remainingMinutes: 0,
+      weeklyCapacityMinutes,
+      dailyLimitMinutes,
+      utilizationPct: 0,
+      overBudgetTasks: 0,
+      status: 'empty',
+    };
+  }
+
+  const totalPlannedMinutes = weeklyPlan.reduce((sum, t) => sum + (t.estimatedMinutes || 0), 0);
+  const completedMinutes = weeklyPlan
+    .filter((t) => t.completed)
+    .reduce((sum, t) => sum + (t.estimatedMinutes || 0), 0);
+  const remainingMinutes = Math.max(0, totalPlannedMinutes - completedMinutes);
+  const utilizationPct =
+    weeklyCapacityMinutes > 0
+      ? Math.min(100, Math.round((totalPlannedMinutes / weeklyCapacityMinutes) * 100))
+      : 0;
+  const overBudgetTasks = weeklyPlan.filter(
+    (t) => (t.estimatedMinutes || 0) > dailyLimitMinutes
+  ).length;
+
+  const status: WeeklyBudgetAnalysis['status'] =
+    overBudgetTasks > 0
+      ? 'over-daily-limit'
+      : utilizationPct < 45
+        ? 'light'
+        : 'balanced';
+
+  return {
+    totalPlannedMinutes,
+    completedMinutes,
+    remainingMinutes,
+    weeklyCapacityMinutes,
+    dailyLimitMinutes,
+    utilizationPct,
+    overBudgetTasks,
+    status,
+  };
+}
+
+export type OpportunityReadinessTier = 'Ready to Apply' | 'Almost Ready' | 'Skill Builder';
+
+export function classifyOpportunityReadiness(match: OpportunityMatchResult): {
+  tier: OpportunityReadinessTier;
+  summary: string;
+} {
+  if (match.missingSkills.length === 0) {
+    return {
+      tier: 'Ready to Apply',
+      summary: 'Your saved profile covers all listed skills.',
+    };
+  }
+  if (match.missingSkills.length === 1 && match.matchedSkills.length >= 1) {
+    return {
+      tier: 'Almost Ready',
+      summary: `Close 1 skill gap (${match.missingSkills[0]}) to reach full coverage.`,
+    };
+  }
+  return {
+    tier: 'Skill Builder',
+    summary: `Build ${match.missingSkills.slice(0, 2).join(' & ')} before applying.`,
+  };
+}
+
+export function getReminderUrgency(
+  reminderDate: string | undefined,
+  referenceDateIso?: string
+): {
+  status: 'none' | 'overdue' | 'due-soon' | 'upcoming';
+  daysUntil: number | null;
+  label: string;
+} {
+  if (!reminderDate || !/^\d{4}-\d{2}-\d{2}$/.test(reminderDate)) {
+    return { status: 'none', daysUntil: null, label: '' };
+  }
+  const todayStr =
+    referenceDateIso && /^\d{4}-\d{2}-\d{2}$/.test(referenceDateIso)
+      ? referenceDateIso
+      : new Date().toISOString().slice(0, 10);
+
+  const targetMs = Date.parse(`${reminderDate}T00:00:00Z`);
+  const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+  if (!Number.isFinite(targetMs) || !Number.isFinite(todayMs)) {
+    return { status: 'none', daysUntil: null, label: '' };
+  }
+
+  const daysUntil = Math.round((targetMs - todayMs) / 86_400_000);
+  if (daysUntil < 0) {
+    return { status: 'overdue', daysUntil, label: 'Reminder passed' };
+  }
+  if (daysUntil === 0) {
+    return { status: 'due-soon', daysUntil: 0, label: 'Due today' };
+  }
+  if (daysUntil <= 7) {
+    return {
+      status: 'due-soon',
+      daysUntil,
+      label: daysUntil === 1 ? 'Due tomorrow' : `In ${daysUntil} days`,
+    };
+  }
+  return { status: 'upcoming', daysUntil, label: `In ${daysUntil} days` };
+}
+
+export function buildDynamicAgentPrompts(state: PathPilotState): string[] {
+  const profile = state.profile;
+  if (!profile) {
+    return ['How does PathPilot AI build my Career OS plan?'];
+  }
+
+  const prompts: string[] = [];
+  const target = profile.targetCareer.trim();
+
+  if (!target) {
+    prompts.push("I don't know what career or skills to pick—guide me.");
+  } else {
+    if (state.roadmap.length === 0) {
+      prompts.push(`What should my first 30 days look like for ${target}?`);
+    } else {
+      const progress = calculateRoadmapProgress(state.roadmap);
+      prompts.push(
+        `I'm at ${progress.percentage}% on my ${target} roadmap—what should I focus on next?`
+      );
+    }
+  }
+
+  if (!state.skillGap && target) {
+    prompts.push(`Which skills matter most for ${target} right now?`);
+  } else if (state.skillGap) {
+    const topGap = state.skillGap.items
+      .filter((i) => i.currentLevel < i.targetLevel)
+      .sort((a, b) => (a.priority === 'High' ? -1 : b.priority === 'High' ? 1 : 0))[0];
+    if (topGap) {
+      prompts.push(
+        `How should I close my ${topGap.skill} gap (${topGap.currentLevel}/${topGap.targetLevel})?`
+      );
+    }
+  }
+
+  const savedProjects = state.projects.filter((p) => p.saved);
+  if (savedProjects.length === 0) {
+    prompts.push(
+      `Recommend a ${profile.hoursPerDay} hr/day portfolio project to build next.`
+    );
+  }
+
+  const reminders = Object.entries(state.opportunityTracking.reminderById ?? {});
+  if (reminders.length > 0) {
+    const [oppId] = reminders[0];
+    const allOpps = [
+      ...(state.opportunityTracking.customOpportunities ?? []),
+      ...SAMPLE_OPPORTUNITIES,
+    ];
+    const opp = allOpps.find((o) => o.id === oppId);
+    if (opp) {
+      prompts.push(`How should I prepare for ${opp.name}?`);
+    }
+  }
+
+  if (!state.careerPrep) {
+    prompts.push('How ready am I for internships and resume building?');
+  }
+
+  prompts.push('Create my weekly career plan.');
+
+  return Array.from(new Set(prompts)).slice(0, 6);
 }
 
 export interface OnboardingDraft {

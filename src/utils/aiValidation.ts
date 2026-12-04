@@ -1,5 +1,6 @@
 import type {
   AgentRecommendedAction,
+  AgentSuggestedMilestone,
   CareerPrepKit,
   CareerRecommendation,
   InterviewPrepItem,
@@ -15,34 +16,25 @@ import type {
   SkillStatus,
   WeeklyTask,
 } from '../types.ts';
+import {
+  DEFAULT_README_SECTIONS,
+  DEFAULT_SHOWCASE_TIP,
+  toRepoSlug,
+  VALID_PHASES,
+  VALID_PRIORITIES,
+  VALID_SKILL_STATUSES,
+  VALID_TABS,
+} from './constants.ts';
 import { sanitizeText } from './inputSecurity.ts';
-
-const VALID_TABS = new Set<NavTab>([
-  'dashboard',
-  'discover',
-  'roadmap',
-  'skills',
-  'projects',
-  'opportunities',
-  'prep',
-  'agent',
-  'profile',
-]);
-
-const VALID_PHASES = new Set<RoadmapPhase>([
-  'Foundation',
-  'Core skills',
-  'Advanced skills',
-  'Practical projects',
-  'Portfolio development',
-  'Career preparation',
-]);
-
-const VALID_PRIORITIES = new Set<PriorityLevel>(['High', 'Medium', 'Low']);
-const VALID_STATUSES = new Set<SkillStatus>(['existing', 'developing', 'missing']);
 
 const MAX_AI_TEXT_LENGTH = 4000;
 const MAX_AI_LIST_ITEMS = 12;
+
+let idSequence = 0;
+function nextUniqueStamp(): string {
+  idSequence = (idSequence + 1) % 100_000;
+  return `${Date.now()}-${idSequence}`;
+}
 
 function asNonEmptyString(val: unknown, fallback = '', maxLen = MAX_AI_TEXT_LENGTH): string {
   const cleaned = sanitizeText(val, maxLen);
@@ -62,18 +54,18 @@ export function validateNextMoveResponse(raw: unknown) {
     throw new Error('AI returned an invalid next-move object.');
   }
   const obj = raw as Record<string, unknown>;
-  const headline = asNonEmptyString(obj.headline);
-  const rationale = asNonEmptyString(obj.rationale);
+  const headline = asNonEmptyString(obj.headline, '', 240);
+  const rationale = asNonEmptyString(obj.rationale, '', 1200);
   if (!headline || !rationale) {
     throw new Error('AI next-move response was missing headline or rationale.');
   }
-  const rawTab = asNonEmptyString(obj.targetTab, 'discover') as NavTab;
+  const rawTab = asNonEmptyString(obj.targetTab, 'discover', 30) as NavTab;
   return {
     headline,
     rationale,
-    actionLabel: asNonEmptyString(obj.actionLabel, 'Open Module'),
+    actionLabel: asNonEmptyString(obj.actionLabel, 'Open Module', 80),
     targetTab: VALID_TABS.has(rawTab) ? rawTab : ('discover' as NavTab),
-    estimatedTime: asNonEmptyString(obj.estimatedTime, '30–45 mins'),
+    estimatedTime: asNonEmptyString(obj.estimatedTime, '30–45 mins', 60),
   };
 }
 
@@ -149,7 +141,7 @@ export function validateRoadmapResponse(
   const completedSet = new Set(
     completedTaskTitles.map((t) => t.trim().toLowerCase())
   );
-  const now = Date.now();
+  const stamp = nextUniqueStamp();
 
   const milestones: RoadmapMilestone[] = rawMilestones.map((entry, mIdx) => {
     const m = (entry ?? {}) as Record<string, unknown>;
@@ -180,14 +172,14 @@ export function validateRoadmapResponse(
       .filter((r): r is NonNullable<typeof r> => r !== null);
 
     return {
-      id: `ms-${now}-${mIdx}`,
+      id: `ms-${stamp}-${mIdx}`,
       phase: VALID_PHASES.has(rawPhase) ? rawPhase : 'Foundation',
       title,
       description,
       whyThisStage: asNonEmptyString(m.whyThisStage),
       estimatedDuration: asNonEmptyString(m.estimatedDuration, '2–3 weeks'),
       tasks: rawTasks.map((t, tIdx) => ({
-        id: `task-${mIdx}-${tIdx}-${now}`,
+        id: `task-${mIdx}-${tIdx}-${stamp}`,
         title: t,
         completed: completedSet.has(t.toLowerCase()),
       })),
@@ -253,7 +245,7 @@ export function validateSkillGapResponse(
         : currentLevel > 0
           ? 'developing'
           : 'missing';
-    const status = VALID_STATUSES.has(rawStatus)
+    const status = VALID_SKILL_STATUSES.has(rawStatus)
       ? typeof profileProf === 'number'
         ? derivedStatus
         : rawStatus
@@ -296,7 +288,7 @@ export function validateProjectsResponse(
     throw new Error('AI returned no project ideas.');
   }
 
-  const now = Date.now();
+  const stamp = nextUniqueStamp();
   return rawProjects.map((entry, idx) => {
     const proj = (entry ?? {}) as Record<string, unknown>;
     const title = asNonEmptyString(proj.title);
@@ -310,32 +302,17 @@ export function validateProjectsResponse(
       proj.githubGuide && typeof proj.githubGuide === 'object'
         ? (proj.githubGuide as Record<string, unknown>)
         : {};
-    const slug = title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 48);
+    const slug = toRepoSlug(title);
     const parsedSections = asStringArray(rawGuide.readmeSections, 8, 120);
     const githubGuide: ProjectGithubGuide = {
-      repoName: asNonEmptyString(rawGuide.repoName, slug || 'student-portfolio-project', 80),
+      repoName: asNonEmptyString(rawGuide.repoName, slug, 80),
       readmeSections:
-        parsedSections.length > 0
-          ? parsedSections
-          : [
-              'Problem Statement & Motivation',
-              'Architecture & Tech Stack',
-              'Local Setup & Run Instructions',
-              'Screenshots / Demo Output & Learnings',
-            ],
-      showcaseTip: asNonEmptyString(
-        rawGuide.showcaseTip,
-        'Include clean setup steps, sample output screenshots, and a brief reflection on challenges solved.',
-        300
-      ),
+        parsedSections.length > 0 ? parsedSections : [...DEFAULT_README_SECTIONS],
+      showcaseTip: asNonEmptyString(rawGuide.showcaseTip, DEFAULT_SHOWCASE_TIP, 300),
     };
 
     return {
-      id: `proj-${now}-${idx}`,
+      id: `proj-${stamp}-${idx}`,
       difficulty,
       saved: false,
       title,
@@ -361,7 +338,7 @@ export function validateWeeklyTasks(
 ): WeeklyTask[] {
   if (!Array.isArray(rawTasks)) return [];
   const maxDailyMinutes = Math.max(30, Math.round((hoursPerDay || 2) * 60));
-  const now = Date.now();
+  const stamp = nextUniqueStamp();
 
   return rawTasks
     .slice(0, 7)
@@ -376,7 +353,7 @@ export function validateWeeklyTasks(
       const rawPriority = asNonEmptyString(t.priority, 'Medium') as PriorityLevel;
 
       return {
-        id: `${idPrefix}-${now}-${idx}`,
+        id: `${idPrefix}-${stamp}-${idx}`,
         day: asNonEmptyString(t.day, `Day ${idx + 1}`),
         taskName,
         description: asNonEmptyString(t.description),
@@ -415,6 +392,27 @@ export function validateAgentResponse(raw: unknown, hoursPerDay: number) {
     }
   }
 
+  let suggestedMilestone: AgentSuggestedMilestone | undefined;
+  if (obj.suggestedMilestone && typeof obj.suggestedMilestone === 'object') {
+    const ms = obj.suggestedMilestone as Record<string, unknown>;
+    const title = asNonEmptyString(ms.title, '', 140);
+    const tasks = asStringArray(ms.tasks, 6, 160);
+    if (title && tasks.length > 0) {
+      const rawPhase = asNonEmptyString(ms.phase, 'Core skills', 40) as RoadmapPhase;
+      suggestedMilestone = {
+        phase: VALID_PHASES.has(rawPhase) ? rawPhase : 'Core skills',
+        title,
+        description: asNonEmptyString(
+          ms.description,
+          `Focused milestone recommended by AI Career Agent.`,
+          400
+        ),
+        estimatedDuration: asNonEmptyString(ms.estimatedDuration, '1–2 weeks', 40),
+        tasks,
+      };
+    }
+  }
+
   return {
     reply,
     whyUseful,
@@ -423,6 +421,7 @@ export function validateAgentResponse(raw: unknown, hoursPerDay: number) {
     groundedFactsUsed: asStringArray(obj.groundedFactsUsed),
     recommendedAction,
     weeklyPlanTasks: validateWeeklyTasks(obj.weeklyPlanTasks, hoursPerDay, 'wk-agent'),
+    ...(suggestedMilestone ? { suggestedMilestone } : {}),
   };
 }
 

@@ -1,9 +1,9 @@
-import React, { memo } from 'react';
+import React, { memo, useMemo } from 'react';
 import { CalendarCheck2, CheckSquare, Square } from 'lucide-react';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import type { NavTab, StudentProfile, WeeklyTask } from '../../types';
-import type { WeeklyProgressResult } from '../../utils/careerMetrics';
-import { ErrorBanner, SkeletonList, SurfaceCard } from '../ui/Primitives';
+import { analyzeWeeklyBudget, type WeeklyProgressResult } from '../../utils/careerMetrics';
+import { ErrorBanner, ProgressBar, SkeletonList, SurfaceCard } from '../ui/Primitives';
 
 interface WeeklyPlannerCardProps {
   profile: StudentProfile;
@@ -23,6 +23,11 @@ export const WeeklyPlannerCard = memo(function WeeklyPlannerCard({
   onNavigate,
 }: WeeklyPlannerCardProps) {
   const { loading, slowRequest, error, clearError, run } = useAsyncAction<[boolean?]>();
+
+  const budget = useMemo(
+    () => analyzeWeeklyBudget(weeklyPlan, profile.hoursPerDay),
+    [weeklyPlan, profile.hoursPerDay]
+  );
 
   const handleGenerate = () =>
     run(onGenerateWeeklyPlan, 'Unable to generate weekly plan.', weeklyPlan.length > 0);
@@ -55,6 +60,34 @@ export const WeeklyPlannerCard = memo(function WeeklyPlannerCard({
           </span>
         </button>
       </div>
+
+      {weeklyPlan.length > 0 && !loading && (
+        <div className="mt-4 rounded-lg border border-slate-800/80 bg-slate-950/60 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-300 font-medium">
+              Study Budget Utilization ({budget.totalPlannedMinutes} / {budget.weeklyCapacityMinutes}{' '}
+              min weekly capacity)
+            </span>
+            <span className="font-mono text-cyan-300 tabular-nums">
+              {budget.utilizationPct}% allocated · {budget.remainingMinutes}m left
+            </span>
+          </div>
+          <ProgressBar
+            percentage={budget.utilizationPct}
+            tone={budget.status === 'over-daily-limit' ? 'violet' : 'cyan'}
+            heightClass="h-1.5"
+            label="Weekly study budget utilization"
+            valueText={`${budget.utilizationPct}% of weekly capacity allocated`}
+          />
+          {budget.status === 'over-daily-limit' && (
+            <p className="text-[11px] text-amber-200 pt-0.5">
+              {budget.overBudgetTasks} task{budget.overBudgetTasks === 1 ? ' exceeds' : 's exceed'}{' '}
+              your {profile.hoursPerDay} hr/day ({budget.dailyLimitMinutes} min) limit. Regenerate
+              your 7-day plan to rebalance durations.
+            </p>
+          )}
+        </div>
+      )}
 
       {error && (
         <ErrorBanner
@@ -106,48 +139,57 @@ export const WeeklyPlannerCard = memo(function WeeklyPlannerCard({
         </div>
       ) : (
         <div className="mt-2 divide-y divide-slate-800/80">
-          {weeklyPlan.map((task) => (
-            <div key={task.id} className="flex items-start gap-3 py-3.5">
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={task.completed}
-                onClick={() => onToggleWeeklyTask(task.id)}
-                aria-label={
-                  task.completed
-                    ? `Mark "${task.taskName}" incomplete`
-                    : `Mark "${task.taskName}" complete`
-                }
-                className="p-1 -m-1 mt-0 text-slate-400 hover:text-cyan-400 shrink-0 rounded"
-              >
-                {task.completed ? (
-                  <CheckSquare className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                ) : (
-                  <Square className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p
-                    className={`text-sm font-medium ${
-                      task.completed ? 'line-through text-slate-400' : 'text-slate-100'
-                    }`}
-                  >
-                    <span className="sr-only">{task.completed ? 'Completed: ' : ''}</span>
-                    {task.taskName}
+          {weeklyPlan.map((task) => {
+            const exceedsDaily = (task.estimatedMinutes || 0) > budget.dailyLimitMinutes;
+            return (
+              <div key={task.id} className="flex items-start gap-3 py-3.5">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={task.completed}
+                  onClick={() => onToggleWeeklyTask(task.id)}
+                  aria-label={
+                    task.completed
+                      ? `Mark "${task.taskName}" incomplete`
+                      : `Mark "${task.taskName}" complete`
+                  }
+                  className="p-1 -m-1 mt-0 text-slate-400 hover:text-cyan-400 shrink-0 rounded"
+                >
+                  {task.completed ? (
+                    <CheckSquare className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                  ) : (
+                    <Square className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p
+                      className={`text-sm font-medium ${
+                        task.completed ? 'line-through text-slate-400' : 'text-slate-100'
+                      }`}
+                    >
+                      <span className="sr-only">{task.completed ? 'Completed: ' : ''}</span>
+                      {task.taskName}
+                    </p>
+                    <span
+                      className={`text-xs font-mono tabular-nums ${
+                        exceedsDaily ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {task.day} · {task.estimatedMinutes}m{exceedsDaily ? ' (over limit)' : ''} ·{' '}
+                      {task.priority} priority
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                    {task.description}
                   </p>
-                  <span className="text-xs font-mono text-slate-400 tabular-nums">
-                    {task.day} · {task.estimatedMinutes}m · {task.priority} priority
-                  </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  {task.description}
-                </p>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </SurfaceCard>
   );
 });
+

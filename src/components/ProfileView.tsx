@@ -148,6 +148,10 @@ export function ProfileView() {
       setError('Learning availability must be between 0.5 and 12 hours per day.');
       return;
     }
+    if (form.skills.length === 0) {
+      setError('Keep at least one technical or non-technical skill in your profile.');
+      return;
+    }
     const sanitized = sanitizeStudentProfile({ ...form, hoursPerDay: parsedHours });
     if (!sanitized) {
       setError('Please enter valid student profile details.');

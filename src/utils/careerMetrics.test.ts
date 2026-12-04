@@ -2,14 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDemoInitialState } from '../data/demoData';
 import {
+  analyzeWeeklyBudget,
   buildContextSummaryPayload,
+  buildDynamicAgentPrompts,
   calculateCareerReadiness,
   calculateCareerReadinessBreakdown,
   calculateRoadmapProgress,
   calculateSkillMetrics,
   calculateWeeklyProgress,
+  classifyOpportunityReadiness,
   computeLocalNextBestMove,
   computeSkillSnapshotSignature,
+  getReminderUrgency,
   scoreOpportunityMatch,
   validateOnboardingStep,
 } from './careerMetrics';
@@ -300,3 +304,71 @@ test('validateOnboardingStep enforces required fields on each step', () => {
   assert.ok(step3Errs.careerInterests);
   assert.ok(step3Errs.hoursPerDay);
 });
+
+test('analyzeWeeklyBudget calculates weekly capacity utilization and detects daily over-budget tasks', () => {
+  const empty = analyzeWeeklyBudget([], 2);
+  assert.equal(empty.status, 'empty');
+  assert.equal(empty.weeklyCapacityMinutes, 840);
+
+  const tasks: WeeklyTask[] = [
+    { id: '1', day: 'Day 1', taskName: 'Deep Work', description: 'd', estimatedMinutes: 90, priority: 'High', completed: true },
+    { id: '2', day: 'Day 2', taskName: 'Heavy Lab', description: 'd', estimatedMinutes: 100, priority: 'High', completed: false },
+  ];
+  const over = analyzeWeeklyBudget(tasks, 1); // 60m daily limit -> both tasks exceed
+  assert.equal(over.status, 'over-daily-limit');
+  assert.equal(over.overBudgetTasks, 2);
+  assert.equal(over.remainingMinutes, 100);
+
+  const light = analyzeWeeklyBudget(tasks, 4); // 240m/day -> 1680m week, 190m planned (~11%)
+  assert.equal(light.status, 'light');
+  assert.equal(light.overBudgetTasks, 0);
+});
+
+test('classifyOpportunityReadiness and getReminderUrgency classify skill gaps and reminder dates deterministically', () => {
+  assert.equal(
+    classifyOpportunityReadiness({ matchScore: 92, matchedSkills: ['Python', 'Git'], missingSkills: [] }).tier,
+    'Ready to Apply'
+  );
+  assert.equal(
+    classifyOpportunityReadiness({ matchScore: 76, matchedSkills: ['Python'], missingSkills: ['Docker'] }).tier,
+    'Almost Ready'
+  );
+  assert.equal(
+    classifyOpportunityReadiness({ matchScore: 48, matchedSkills: [], missingSkills: ['PyTorch', 'SQL'] }).tier,
+    'Skill Builder'
+  );
+
+  assert.equal(getReminderUrgency('', '2026-06-10').status, 'none');
+  assert.equal(getReminderUrgency('2026-06-08', '2026-06-10').status, 'overdue');
+  assert.equal(getReminderUrgency('2026-06-10', '2026-06-10').label, 'Due today');
+  assert.equal(getReminderUrgency('2026-06-11', '2026-06-10').label, 'Due tomorrow');
+  assert.equal(getReminderUrgency('2026-06-25', '2026-06-10').status, 'upcoming');
+});
+
+test('buildDynamicAgentPrompts adapts starter prompts to student profile, skill gaps, and tracked reminders', () => {
+  const state = createDemoInitialState();
+  state.skillGap = {
+    targetCareer: 'AI/ML Engineer',
+    analyzedAt: '2026-01-01T00:00:00Z',
+    summary: 'Summary',
+    items: [
+      {
+        id: 'sg-1',
+        skill: 'PyTorch',
+        status: 'missing',
+        currentLevel: 0,
+        targetLevel: 4,
+        priority: 'High',
+        learningActivities: [],
+        practiceProject: 'Classifier',
+      },
+    ],
+  };
+  state.opportunityTracking.reminderById = { 'opp-sample-1': '2026-07-01' };
+
+  const prompts = buildDynamicAgentPrompts(state);
+  assert.ok(prompts.length >= 3 && prompts.length <= 6);
+  assert.ok(prompts.some((p) => p.includes('PyTorch')));
+  assert.ok(prompts.includes('Create my weekly career plan.'));
+});
+

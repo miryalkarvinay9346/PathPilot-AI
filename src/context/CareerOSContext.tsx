@@ -34,9 +34,11 @@ import {
   appendActivity,
   applyAgentMessageInState,
   applyGeneratedProjectsInState,
+  applyMilestoneFromAgentInState,
   applyWeeklyPlanFromAgentInState,
   completeOnboardingInState,
   removeCustomOpportunityInState,
+  scheduleFocusTaskInWeeklyPlanInState,
   selectTargetCareerInState,
   setCareerPrepInState,
   toggleOpportunityBookmarkInState,
@@ -47,6 +49,7 @@ import {
   updateOpportunityStatusInState,
   updateProfileInState,
   updateSkillGapLevelInState,
+  type FocusTaskInput,
   type NewMilestoneInput,
 } from '../utils/stateTransitions';
 import {
@@ -86,11 +89,13 @@ export interface CareerOSDataContextValue {
   removeCustomOpportunity: (oppId: string) => void;
   generateWeeklyPlan: (forceRefresh?: boolean) => Promise<void>;
   toggleWeeklyTask: (taskId: string) => void;
+  scheduleFocusTask: (input: FocusTaskInput) => void;
   generateCareerPrep: (forceRefresh?: boolean) => Promise<void>;
   sendAgentPrompt: (
     message: string
   ) => Promise<{ createdWeeklyPlan: boolean; proposedWeeklyPlan: boolean }>;
   applyAgentWeeklyPlan: (messageId: string) => void;
+  applyAgentMilestone: (messageId: string) => void;
   clearChat: () => void;
 }
 
@@ -152,6 +157,10 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
     }
     if (!dirtyStateRef.current) return;
     dirtyStateRef.current = false;
+    if (stateRef.current.profile === null) {
+      clearPersistedState();
+      return;
+    }
     const res = savePersistedState(stateRef.current);
     if (!res.ok && res.error) {
       setStorageWarning(res.error);
@@ -161,6 +170,15 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!didMountStateRef.current) {
       didMountStateRef.current = true;
+      return;
+    }
+    if (state.profile === null) {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      dirtyStateRef.current = false;
+      clearPersistedState();
       return;
     }
     dirtyStateRef.current = true;
@@ -187,6 +205,9 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!didMountTabRef.current) {
       didMountTabRef.current = true;
+      return;
+    }
+    if (stateRef.current.profile === null) {
       return;
     }
     const res = savePersistedTab(activeTab);
@@ -390,6 +411,10 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => toggleWeeklyTaskInState(prev, taskId));
   }, []);
 
+  const scheduleFocusTask = useCallback((input: FocusTaskInput) => {
+    setState((prev) => scheduleFocusTaskInWeeklyPlanInState(prev, input));
+  }, []);
+
   const generateCareerPrep = useCallback(async (forceRefresh = false) => {
     const current = stateRef.current;
     const target =
@@ -418,6 +443,7 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
         suggestedNextAction: res.suggestedNextAction,
         groundedFactsUsed: res.groundedFactsUsed,
         recommendedAction: res.recommendedAction,
+        suggestedMilestone: res.suggestedMilestone,
         timestamp: new Date().toISOString(),
       };
 
@@ -438,6 +464,11 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
 
   const applyAgentWeeklyPlan = useCallback((messageId: string) => {
     setState((prev) => applyWeeklyPlanFromAgentInState(prev, messageId));
+  }, []);
+
+  const applyAgentMilestone = useCallback((messageId: string) => {
+    clearAiResponseCache();
+    setState((prev) => applyMilestoneFromAgentInState(prev, messageId));
   }, []);
 
   const clearChat = useCallback(() => {
@@ -468,9 +499,11 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
       removeCustomOpportunity,
       generateWeeklyPlan,
       toggleWeeklyTask,
+      scheduleFocusTask,
       generateCareerPrep,
       sendAgentPrompt,
       applyAgentWeeklyPlan,
+      applyAgentMilestone,
       clearChat,
     }),
     [
@@ -496,9 +529,11 @@ export function CareerOSProvider({ children }: { children: React.ReactNode }) {
       removeCustomOpportunity,
       generateWeeklyPlan,
       toggleWeeklyTask,
+      scheduleFocusTask,
       generateCareerPrep,
       sendAgentPrompt,
       applyAgentWeeklyPlan,
+      applyAgentMilestone,
       clearChat,
     ]
   );

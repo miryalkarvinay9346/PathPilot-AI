@@ -553,13 +553,27 @@ export function OnboardingWizard() {
                       Not sure what career fits yet? Choose &ldquo;Still exploring&rdquo; and AI
                       Career Discovery will guide you.
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => addCustomArrayValue('careerInterests', 'Exploring Best-Fit Careers')}
-                      className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 px-3 py-1 text-xs font-medium text-cyan-200 transition-colors"
-                    >
-                      Still exploring — help me discover
-                    </button>
+                    {(() => {
+                      const exploringSelected = draft.careerInterests.includes(
+                        'Exploring Best-Fit Careers'
+                      );
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={exploringSelected}
+                          onClick={() =>
+                            toggleArrayValue('careerInterests', 'Exploring Best-Fit Careers')
+                          }
+                          className={`rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
+                            exploringSelected
+                              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                              : 'border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200'
+                          }`}
+                        >
+                          Still exploring — help me discover
+                        </button>
+                      );
+                    })()}
                   </div>
                   <TagSelectorGroup
                     label="Career Interests (select one or more)"

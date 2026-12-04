@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, CalendarPlus, Check, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useCareerOS } from '../context/CareerOSContext';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { calculateSkillMetrics } from '../utils/careerMetrics';
@@ -13,7 +13,14 @@ import {
 } from './ui/Primitives';
 
 export function SkillAnalyzerView() {
-  const { state, analyzeSkills, updateSkillGapLevel, practiceSkillInStudio } = useCareerOS();
+  const {
+    state,
+    analyzeSkills,
+    updateSkillGapLevel,
+    practiceSkillInStudio,
+    scheduleFocusTask,
+    setActiveTab,
+  } = useCareerOS();
   const [filter, setFilter] = useState<'all' | 'missing' | 'developing' | 'existing'>('all');
   const { loading, slowRequest, error, clearError, run } = useAsyncAction<[boolean?]>();
 
@@ -283,16 +290,58 @@ export function SkillAnalyzerView() {
                           Suggested Practice Project
                         </p>
                         <p className="leading-relaxed text-slate-400">{item.practiceProject}</p>
-                        {item.currentLevel < item.targetLevel && (
-                          <button
-                            type="button"
-                            onClick={() => practiceSkillInStudio(item.skill)}
-                            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
-                          >
-                            <span>Practice {item.skill} in Project Studio</span>
-                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        )}
+                        {item.currentLevel < item.targetLevel && (() => {
+                          const focusTaskName = `Close skill gap: ${item.skill}`;
+                          const alreadyScheduled = state.weeklyPlan.some(
+                            (t) =>
+                              !t.completed &&
+                              t.taskName.trim().toLowerCase() === focusTaskName.toLowerCase()
+                          );
+                          return (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => practiceSkillInStudio(item.skill)}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
+                              >
+                                <span>Practice {item.skill} in Project Studio</span>
+                                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              {alreadyScheduled ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('dashboard')}
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300 hover:text-emerald-200"
+                                >
+                                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>In Weekly Plan</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    scheduleFocusTask({
+                                      taskName: focusTaskName,
+                                      description:
+                                        item.learningActivities[0] ||
+                                        item.practiceProject ||
+                                        `Build foundational proficiency in ${item.skill} toward level ${item.targetLevel}/5.`,
+                                      estimatedMinutes: Math.min(
+                                        60,
+                                        Math.round(profile.hoursPerDay * 60)
+                                      ),
+                                      priority: item.priority,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-violet-300 hover:text-violet-200"
+                                >
+                                  <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Schedule This Week</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

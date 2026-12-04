@@ -7,8 +7,10 @@ import {
   appendActivity,
   applyAgentMessageInState,
   applyGeneratedProjectsInState,
+  applyMilestoneFromAgentInState,
   applyWeeklyPlanFromAgentInState,
   removeCustomOpportunityInState,
+  scheduleFocusTaskInWeeklyPlanInState,
   selectTargetCareerInState,
   setCareerPrepInState,
   toggleOpportunityBookmarkInState,
@@ -335,3 +337,74 @@ test('setCareerPrepInState stores career prep kit and records prep activity', ()
   assert.equal(next.careerPrep?.targetCareer, 'AI/ML Engineer');
   assert.equal(next.activities[0].category, 'prep');
 });
+
+test('applyMilestoneFromAgentInState adds agent-proposed milestone once and marks applied', () => {
+  const base = createDemoInitialState();
+  const withMsg = applyAgentMessageInState(
+    base,
+    { id: 'u1', role: 'user', content: 'Add a milestone', timestamp: '2026-01-01T00:00:00Z' },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: 'Here is a milestone.',
+      timestamp: '2026-01-01T00:00:01Z',
+      suggestedMilestone: {
+        phase: 'Core skills',
+        title: 'Build PyTorch DataLoaders',
+        description: 'Batching and transforms.',
+        estimatedDuration: '1 week',
+        tasks: ['Write custom Dataset class', 'Inspect batch shapes'],
+      },
+    },
+    [],
+    'Add a milestone'
+  );
+
+  const afterApply = applyMilestoneFromAgentInState(withMsg, 'a1');
+  assert.equal(afterApply.roadmap.length, 1);
+  assert.equal(afterApply.roadmap[0].title, 'Build PyTorch DataLoaders');
+  const updatedMsg = afterApply.chatMessages.find((m) => m.id === 'a1');
+  assert.equal(updatedMsg?.milestoneApplied, true);
+
+  // Idempotent on second click
+  const secondApply = applyMilestoneFromAgentInState(afterApply, 'a1');
+  assert.equal(secondApply.roadmap.length, 1);
+});
+
+test('scheduleFocusTaskInWeeklyPlanInState appends, deduplicates, and caps weekly plan at 7 days', () => {
+  let state = createDemoInitialState();
+  state = scheduleFocusTaskInWeeklyPlanInState(state, {
+    taskName: 'Close skill gap: PyTorch',
+    description: 'Practice tensor ops',
+    estimatedMinutes: 300, // clamped to hoursPerDay (2h -> 120m)
+    priority: 'High',
+  });
+  assert.equal(state.weeklyPlan.length, 1);
+  assert.equal(state.weeklyPlan[0].estimatedMinutes, 120);
+
+  // Deduplicates identical active focus task
+  const dup = scheduleFocusTaskInWeeklyPlanInState(state, {
+    taskName: 'close skill gap: pytorch',
+    description: 'Duplicate',
+  });
+  assert.equal(dup.weeklyPlan.length, 1);
+
+  // Fill to 7 tasks including a Low priority slot, then schedule an 8th focus task
+  for (let i = 2; i <= 7; i++) {
+    state = scheduleFocusTaskInWeeklyPlanInState(state, {
+      taskName: `Task ${i}`,
+      description: 'Desc',
+      priority: i === 4 ? 'Low' : 'High',
+    });
+  }
+  assert.equal(state.weeklyPlan.length, 7);
+
+  const replaced = scheduleFocusTaskInWeeklyPlanInState(state, {
+    taskName: 'Priority Focus Task',
+    description: 'Replaces lowest priority slot',
+    priority: 'High',
+  });
+  assert.equal(replaced.weeklyPlan.length, 7);
+  assert.equal(replaced.weeklyPlan[3].taskName, 'Priority Focus Task');
+});
+

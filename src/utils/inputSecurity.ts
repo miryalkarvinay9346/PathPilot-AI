@@ -90,13 +90,24 @@ export function sanitizeSafeExternalUrl(raw: unknown): string | null {
 }
 
 /**
+ * Guards against prototype-pollution keys when populating plain dictionaries from untrusted JSON.
+ */
+export function isSafeRecordKey(key: string): boolean {
+  return key.length > 0 && key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+}
+
+/**
  * Allows only built-in asset paths (/src/assets/...) or https: URLs for avatars.
  */
 export function sanitizeAvatarUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (trimmed.startsWith('/src/assets/') && !trimmed.includes('..')) {
+  if (
+    /^\/src\/assets\/[a-zA-Z0-9/_.-]+$/.test(trimmed) &&
+    !trimmed.includes('..') &&
+    !trimmed.includes('\\')
+  ) {
     return trimmed;
   }
   try {

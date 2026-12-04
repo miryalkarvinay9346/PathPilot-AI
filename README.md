@@ -39,48 +39,42 @@ The platform is organized around the following CareerOS building blocks:
 
 | Building Block | Purpose |
 |---|---|
-| **Discover** | Explore career directions and understand possible pathways. |
-| **Roadmap** | Turn career goals into structured milestones and action plans. |
-| **Learn & Upskill** | Identify skills to develop and plan learning activities. |
-| **Build & Showcase** | Get guidance for practical projects and showcasing skills. |
-| **Opportunities** | Explore relevant competitions, events, and opportunities. |
-| **Professional Identity** | Improve career readiness through resume and profile preparation tools. |
-| **Internships & Jobs** | Support preparation for internships and employment opportunities. |
-| **AI Career Agent** | Provide contextual AI assistance across the career journey. |
+| **Dashboard & Weekly Planner** | Live Career Readiness score breakdown, Next Best Move insight, Study Budget Utilization bar, and 7-day learning plan. |
+| **Discover** | Explore AI-ranked career directions grounded in academic background, interests, and existing skills. |
+| **Roadmap** | Turn career goals into 6-phase milestones with task checklists, phase filtering, custom milestones, and 1-click weekly focus scheduling. |
+| **Skill Analyzer** | Audit target skill gaps, adjust proficiency levels with roadmap drift awareness, and schedule missing skills into the weekly plan. |
+| **Project Studio** | Generate tailored Beginner, Intermediate, and Advanced projects with GitHub README blueprints and save favorites. |
+| **Opportunities** | Track hackathons, internships, and scholarships with skill-match scoring, readiness tiers, application pipeline summary, reminder urgency, and 1-click prep milestones. |
+| **Career Prep** | Transparent 4-factor readiness scorecard plus AI-tailored resume headline, bullets, LinkedIn summary, and interview prep. |
+| **AI Career Agent** | Context-adaptive career companion with live workspace snapshot, copyable guidance, weekly schedule edits (on confirmation), and confirmed milestone proposals. |
 
-*The availability and depth of individual capabilities depend on the current prototype implementation.*
+*Built-in opportunities are clearly labeled as sample records unless added by the student as verified entries.*
 
 ## 🤖 AI Integration
 
-PathPilot AI integrates **Google Gemini** through a server-side API architecture.
+PathPilot AI integrates **Google Gemini** (`@google/genai`) exclusively through a server-side Express API layer:
 
-The AI layer is intended to support:
-
-- Context-aware career guidance.
-- Personalized recommendations.
-- Career planning and roadmap assistance.
-- Skill and career preparation guidance.
-- Interactive AI-powered assistance.
-
-The Gemini API key is configured on the server side rather than exposed in frontend application code.
+- Context-aware career guidance across every module.
+- Structured JSON schema enforcement on the server plus runtime output validation and sanitization.
+- Bounded LRU/TTL client response caching and in-flight request deduplication.
+- The Gemini API key is read only on the server (`process.env.GEMINI_API_KEY`) and never exposed in frontend code.
 
 ## 🛠️ Technology Stack
 
 | Category | Technologies |
 |---|---|
 | Frontend | React 19, TypeScript |
-| Build Tool | Vite |
-| Styling | Tailwind CSS |
-| Backend | Node.js, Express |
-| Generative AI | Google Gemini API |
-| AI SDK | `@google/genai` |
+| Build Tool | Vite 8 |
+| Styling | Tailwind CSS 4 |
+| Backend | Node.js, Express 4 |
+| Generative AI | Google Gemini API (`@google/genai`) |
 | Icons | Lucide React |
-| Development Runtime | TSX |
-| Type Checking | TypeScript |
+| Runtime & Tests | TSX, Node built-in test runner (`node:test`) |
+| Type Checking | TypeScript (`tsc --noEmit`) |
 
 ## 🏗️ Application Architecture
 
-PathPilot AI follows a frontend-and-backend architecture.
+PathPilot AI follows a modular client-server architecture:
 
 ```text
                  ┌─────────────────────────┐
@@ -90,29 +84,23 @@ PathPilot AI follows a frontend-and-backend architecture.
                               ▼
                  ┌─────────────────────────┐
                  │   React + TypeScript    │
-                 │      Frontend           │
+                 │  Context, Hooks, Views  │
                  └────────────┬────────────┘
                               │
                               ▼
                  ┌─────────────────────────┐
                  │     Express Server      │
-                 │       API Layer         │
+                 │   server/app.ts + AI    │
                  └────────────┬────────────┘
                               │
                               ▼
                  ┌─────────────────────────┐
                  │   Gemini Integration    │
                  │   Server-side API       │
-                 └────────────┬────────────┘
-                              │
-                              ▼
-                 ┌─────────────────────────┐
-                 │   AI-generated Output   │
-                 │  Guidance & Assistance  │
                  └─────────────────────────┘
 ```
 
-The backend exposes AI-related API routes and a health endpoint. The server also includes request-size handling, rate limiting, and security-related response headers.
+The backend exposes `/api/health` and `/api/ai/*` routes with request validation, `256kb` JSON payload bounds, security response headers, and per-IP sliding-window rate limiting.
 
 ## 🚀 Live Application
 
@@ -171,48 +159,49 @@ Replace `your_gemini_api_key` with your own Gemini API key.
 npm run dev
 ```
 
-Open the local URL displayed in your terminal.
+Open `http://localhost:3000` in your browser.
 
 ## 🔐 Security
 
-PathPilot AI follows several security-conscious implementation practices:
+PathPilot AI implements defense-in-depth safeguards:
 
-- Gemini API credentials are handled on the server side.
-- Environment variables are used for sensitive configuration.
-- API request payloads have a configured size limit.
-- AI API routes include rate-limiting logic.
-- Security-related HTTP response headers are configured.
-- Environment files are excluded from Git using `.gitignore`.
-
-Users should keep their API credentials private and configure their own environment variables when running the project locally.
+- Gemini API credentials are isolated strictly on the server (`process.env.GEMINI_API_KEY`) and scrubbed from error logs/responses via `redactSecrets()`.
+- Student-supplied prompt text is wrapped in `<student_*>` boundary tags with cross-tag delimiter escaping.
+- Request payloads are capped at `256kb`, validated for schema/bounds, and protected against unsafe URL schemes, path traversal, and prototype-pollution dictionary keys.
+- Security response headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-DNS-Prefetch-Control: off`, `x-powered-by` disabled) are set on every response.
+- `/api/ai/*` endpoints enforce a per-IP sliding-window rate limiter (`30` requests/min, with `trust proxy` set to `1`). *Note: the built-in limiter uses process-local memory and is designed for single-instance hosting; horizontal multi-instance deployments should swap in a shared store such as Redis.*
 
 ## 📁 Project Structure
-
-The application uses a modular frontend and backend structure.
 
 ```text
 PathPilot-AI/
 │
 ├── src/
-│   ├── components/       # Reusable UI components
-│   ├── services/         # Application services
-│   ├── views/            # Application screens and modules
+│   ├── components/       # Feature workspaces, dashboard cards, layout, and UI primitives
+│   ├── context/          # CareerOSContext state provider and persistence sync
+│   ├── data/             # Curated onboarding options & sample opportunities
+│   ├── hooks/            # Reusable async action state hook
+│   ├── services/         # Typed AI client (timeouts, deduplication, LRU/TTL cache)
+│   ├── utils/            # Constants, security sanitizers, metrics, state transitions & unit tests
+│   ├── App.tsx           # Root application shell
 │   └── main.tsx          # Frontend entry point
 │
 ├── server/
-│   └── ...               # Backend modules and AI services
+│   ├── app.ts            # Express app factory, rate limiter, headers, and error handler
+│   ├── aiRoutes.ts       # Typed /api/ai/* route handlers and schemas
+│   ├── geminiService.ts  # Server-side @google/genai client and prompt boundary helpers
+│   └── app.test.ts       # Express API boundary and security unit/integration tests
 │
-├── server.ts             # Express server entry point
+├── server.ts             # Thin HTTP server entry point (port 3000)
 ├── index.html            # Application HTML entry
 ├── package.json          # Dependencies and scripts
 ├── tsconfig.json         # TypeScript configuration
 ├── vite.config.ts        # Vite configuration
+├── walkthrough.md        # Security review summary and verification traces
 ├── .env.example          # Environment variable template
 ├── .gitignore            # Git exclusions
 └── README.md             # Project documentation
 ```
-
-*The structure above describes the main project areas; individual filenames may vary as the project evolves.*
 
 ## 🧪 Development and Validation
 
@@ -220,12 +209,13 @@ Available project scripts:
 
 | Command | Description |
 |---|---|
-| `npm run dev` | Starts the development server. |
-| `npm run build` | Creates the frontend production build. |
+| `npm run dev` | Starts the Express + Vite development server on port 3000. |
+| `npm run build` | Creates the frontend production build in `dist/`. |
 | `npm run preview` | Previews the Vite production build. |
-| `npm run lint` | Runs TypeScript type checking. |
+| `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`). |
+| `npm test` | Runs the `node:test` suite across `src/utils/*.test.ts` and `server/*.test.ts`. |
 
-Run the build and type-check commands before submitting changes.
+Run `npm run lint`, `npm test`, and `npm run build` before submitting changes.
 
 ## 🔮 Future Scope
 

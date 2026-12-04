@@ -22,19 +22,24 @@ export class ClientInputError extends Error {
 }
 
 export function redactSecrets(text: string): string {
-  return text
+  let sanitized = text
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED_API_KEY]')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
     .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]')
     .replace(/GEMINI_API_KEY\s*=\s*\S+/gi, 'GEMINI_API_KEY=[REDACTED]');
+
+  const configuredKey = process.env.GEMINI_API_KEY;
+  if (configuredKey && configuredKey.length >= 6 && sanitized.includes(configuredKey)) {
+    sanitized = sanitized.split(configuredKey).join('[REDACTED_API_KEY]');
+  }
+  return sanitized;
 }
 
 export function wrapUntrustedData(tag: string, content: string): string {
-  const safeTag = tag.replace(/[^a-z0-9_]/gi, '_');
-  const escaped = content.replace(
-    new RegExp(`</${safeTag}>`, 'gi'),
-    `&lt;/${safeTag}&gt;`
-  );
+  const safeTag = tag.replace(/[^a-z0-9_]/gi, '_') || 'student_data';
+  const escaped = content
+    .replace(/<(\/?)(student_[a-z0-9_]*)>/gi, '&lt;$1$2&gt;')
+    .replace(new RegExp(`<(\\/?)${safeTag}>`, 'gi'), `&lt;$1${safeTag}&gt;`);
   return `<${safeTag}>\n${escaped}\n</${safeTag}>`;
 }
 
@@ -61,6 +66,12 @@ export function getGeminiClient(): GoogleGenAI {
 
 export function isPlainObject(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback = 0): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
 }
 
 export function parseJsonSafe(raw: string | undefined, fallbackHint: string): unknown {
@@ -240,9 +251,9 @@ export function summarizeProfileContext(
   const roadmapProgress = rawRoadmap
     ? {
         targetCareer: sanitizeText(rawRoadmap.targetCareer, 100),
-        completedTasks: Number(rawRoadmap.completedTasks) || 0,
-        totalTasks: Number(rawRoadmap.totalTasks) || 0,
-        percentage: Number(rawRoadmap.percentage) || 0,
+        completedTasks: clampInt(rawRoadmap.completedTasks, 0, 500, 0),
+        totalTasks: clampInt(rawRoadmap.totalTasks, 0, 500, 0),
+        percentage: clampInt(rawRoadmap.percentage, 0, 100, 0),
         incompleteMilestones: Array.isArray(rawRoadmap.incompleteMilestones)
           ? rawRoadmap.incompleteMilestones.slice(0, 4).map((m) => {
               const ms = isPlainObject(m) ? m : {};
@@ -267,8 +278,8 @@ export function summarizeProfileContext(
               const row = isPlainObject(item) ? item : {};
               return {
                 skill: sanitizeText(row.skill, 60),
-                currentLevel: Number(row.currentLevel) || 0,
-                targetLevel: Number(row.targetLevel) || 4,
+                currentLevel: clampInt(row.currentLevel, 0, 5, 0),
+                targetLevel: clampInt(row.targetLevel, 1, 5, 4),
                 priority: sanitizeText(row.priority, 20),
               };
             })
@@ -279,8 +290,8 @@ export function summarizeProfileContext(
   const rawWeekly = isPlainObject(body.weeklySummary) ? body.weeklySummary : null;
   const weeklyActionPlan = rawWeekly
     ? {
-        completed: Number(rawWeekly.completed) || 0,
-        total: Number(rawWeekly.total) || 0,
+        completed: clampInt(rawWeekly.completed, 0, 14, 0),
+        total: clampInt(rawWeekly.total, 0, 14, 0),
         completedTasks: sanitizeStringList(rawWeekly.completedTasks, 7, 140),
         pendingTasks: sanitizeStringList(rawWeekly.pendingTasks, 7, 140),
       }
@@ -289,15 +300,15 @@ export function summarizeProfileContext(
   const rawReadiness = isPlainObject(body.readinessBreakdown) ? body.readinessBreakdown : null;
   const readinessBreakdown = rawReadiness
     ? {
-        total: Number(rawReadiness.total) || 0,
+        total: clampInt(rawReadiness.total, 0, 100, 0),
         stageLabel: sanitizeText(rawReadiness.stageLabel, 40),
         components: Array.isArray(rawReadiness.components)
           ? rawReadiness.components.slice(0, 4).map((c) => {
               const comp = isPlainObject(c) ? c : {};
               return {
                 label: sanitizeText(comp.label, 60),
-                score: Number(comp.score) || 0,
-                maxScore: Number(comp.maxScore) || 0,
+                score: clampInt(comp.score, 0, 100, 0),
+                maxScore: clampInt(comp.maxScore, 0, 100, 0),
               };
             })
           : [],

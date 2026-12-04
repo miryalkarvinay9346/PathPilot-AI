@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   Opportunity,
   PathPilotState,
+  PriorityLevel,
   ProjectDifficulty,
   ProjectIdea,
   SkillGapAnalysis,
@@ -98,13 +99,15 @@ export function selectTargetCareerInState(
   title: string
 ): PathPilotState {
   if (!prev.profile) return prev;
+  const cleanTitle = sanitizeText(title, INPUT_LIMITS.CAREER_MAX);
+  if (!cleanTitle) return prev;
   return {
     ...prev,
-    profile: { ...prev.profile, targetCareer: title },
+    profile: { ...prev.profile, targetCareer: cleanTitle },
     nextBestMove: null,
     activities: appendActivity(
       prev.activities,
-      `Selected "${title}" as target career`,
+      `Selected "${cleanTitle}" as target career`,
       'profile'
     ),
   };
@@ -123,10 +126,13 @@ export function addRoadmapMilestoneInState(
   input: NewMilestoneInput
 ): PathPilotState {
   const now = Date.now();
-  const cleanTitle = input.title.trim();
-  const cleanDescription = input.description.trim();
-  const cleanDuration = input.estimatedDuration.trim() || '1–2 weeks';
-  const taskTitles = input.tasks.map((t) => t.trim()).filter(Boolean).slice(0, 8);
+  const cleanTitle = sanitizeText(input.title, 140);
+  const cleanDescription = sanitizeText(input.description, 400);
+  const cleanDuration = sanitizeText(input.estimatedDuration, 40) || '1–2 weeks';
+  const taskTitles = input.tasks
+    .map((t) => sanitizeText(t, 160))
+    .filter(Boolean)
+    .slice(0, 8);
   if (!cleanTitle || taskTitles.length === 0) return prev;
 
   const newMilestone: PathPilotState['roadmap'][number] = {
@@ -515,6 +521,101 @@ export function applyWeeklyPlanFromAgentInState(
       prev.activities,
       'Applied AI Career Agent 7-day plan to Weekly Planner',
       'agent'
+    ),
+  };
+}
+
+export function applyMilestoneFromAgentInState(
+  prev: PathPilotState,
+  messageId: string
+): PathPilotState {
+  const targetMsg = prev.chatMessages.find((m) => m.id === messageId);
+  if (!targetMsg?.suggestedMilestone || targetMsg.milestoneApplied) {
+    return prev;
+  }
+  const withMilestone = addRoadmapMilestoneInState(prev, targetMsg.suggestedMilestone);
+  if (withMilestone === prev) return prev;
+  return {
+    ...withMilestone,
+    chatMessages: withMilestone.chatMessages.map((m) =>
+      m.id === messageId ? { ...m, milestoneApplied: true } : m
+    ),
+  };
+}
+
+export interface FocusTaskInput {
+  taskName: string;
+  description: string;
+  estimatedMinutes?: number;
+  priority?: PriorityLevel;
+}
+
+const WEEK_DAY_LABELS = [
+  'Day 1 (Mon)',
+  'Day 2 (Tue)',
+  'Day 3 (Wed)',
+  'Day 4 (Thu)',
+  'Day 5 (Fri)',
+  'Day 6 (Sat)',
+  'Day 7 (Sun)',
+] as const;
+
+export function scheduleFocusTaskInWeeklyPlanInState(
+  prev: PathPilotState,
+  input: FocusTaskInput
+): PathPilotState {
+  const cleanName = sanitizeText(input.taskName, 160);
+  if (!cleanName) return prev;
+
+  const alreadyPending = prev.weeklyPlan.some(
+    (t) => !t.completed && t.taskName.trim().toLowerCase() === cleanName.toLowerCase()
+  );
+  if (alreadyPending) {
+    return prev;
+  }
+
+  const dailyLimit = Math.max(30, Math.round((prev.profile?.hoursPerDay ?? 2) * 60));
+  const rawMinutes = input.estimatedMinutes ?? Math.min(60, dailyLimit);
+  const estimatedMinutes = Math.max(15, Math.min(dailyLimit, Math.round(rawMinutes)));
+  const cleanDescription =
+    sanitizeText(input.description, 320) || 'Focused practice block aligned with your Career OS goals.';
+  const priority: PriorityLevel = input.priority ?? 'High';
+
+  const nextPlan = [...prev.weeklyPlan];
+  let assignedDay: string = WEEK_DAY_LABELS[Math.min(nextPlan.length, WEEK_DAY_LABELS.length - 1)];
+  const newTask: WeeklyTask = {
+    id: `wk-focus-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    day: assignedDay,
+    taskName: cleanName,
+    description: cleanDescription,
+    estimatedMinutes,
+    priority,
+    completed: false,
+  };
+
+  if (nextPlan.length < 7) {
+    nextPlan.push(newTask);
+  } else {
+    // Replace the lowest-priority incomplete task, or the first completed task if all are done
+    const candidateIdx =
+      nextPlan.findIndex((t) => !t.completed && t.priority === 'Low') !== -1
+        ? nextPlan.findIndex((t) => !t.completed && t.priority === 'Low')
+        : nextPlan.findIndex((t) => !t.completed && t.priority === 'Medium') !== -1
+          ? nextPlan.findIndex((t) => !t.completed && t.priority === 'Medium')
+          : nextPlan.findIndex((t) => t.completed);
+
+    const replaceIdx = candidateIdx >= 0 ? candidateIdx : nextPlan.length - 1;
+    assignedDay = nextPlan[replaceIdx]?.day || WEEK_DAY_LABELS[replaceIdx] || 'Day 1 (Mon)';
+    nextPlan[replaceIdx] = { ...newTask, day: assignedDay };
+  }
+
+  return {
+    ...prev,
+    weeklyPlan: nextPlan,
+    activities: appendActivity(
+      prev.activities,
+      `Scheduled weekly focus task: ${cleanName}`,
+      'roadmap'
     ),
   };
 }

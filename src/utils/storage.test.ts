@@ -168,3 +168,47 @@ test('parseStoredStateJson preserves valid CareerPrep, reminders, custom opportu
   assert.equal(parsed.state.chatMessages[0].recommendedAction?.targetTab, 'discover');
   assert.equal(parsed.state.chatMessages[0].suggestedWeeklyPlan?.length, 1);
 });
+
+test('parseStoredStateJson drops prototype-pollution dictionary keys and preserves agent milestone proposals', () => {
+  const rawJson = `{
+    "profile": {
+      "name": "Alex",
+      "educationLevel": "Undergraduate",
+      "academicYear": "First Year",
+      "branch": "CSE",
+      "hoursPerDay": 2
+    },
+    "opportunityTracking": {
+      "bookmarkedIds": [],
+      "statusById": { "__proto__": "Applied", "opp-sample-1": "Interested" },
+      "notesById": { "constructor": "bad", "opp-sample-1": "Good match" },
+      "reminderById": { "prototype": "2026-07-01", "opp-sample-1": "2026-07-02" }
+    },
+    "chatMessages": [
+      {
+        "id": "m-ms",
+        "role": "assistant",
+        "content": "Try this milestone.",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "milestoneApplied": false,
+        "suggestedMilestone": {
+          "phase": "Core skills",
+          "title": "FastAPI Basics",
+          "description": "Learn REST APIs.",
+          "estimatedDuration": "1 week",
+          "tasks": ["Build /health route"]
+        }
+      }
+    ]
+  }`;
+
+  const parsed = parseStoredStateJson(rawJson);
+  assert.equal(parsed.warning, undefined);
+  assert.equal(Object.hasOwn(parsed.state.opportunityTracking.statusById, '__proto__'), false);
+  assert.equal(parsed.state.opportunityTracking.statusById['opp-sample-1'], 'Interested');
+  assert.equal(Object.hasOwn(parsed.state.opportunityTracking.notesById ?? {}, 'constructor'), false);
+  assert.equal(Object.hasOwn(parsed.state.opportunityTracking.reminderById ?? {}, 'prototype'), false);
+  assert.equal(parsed.state.chatMessages[0].suggestedMilestone?.title, 'FastAPI Basics');
+  assert.equal(parsed.state.chatMessages[0].milestoneApplied, false);
+});
+

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
@@ -12,6 +12,12 @@ import {
 import { useCareerOS } from '../context/CareerOSContext';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import type { ProjectDifficulty, ProjectIdea } from '../types';
+import {
+  DEFAULT_README_SECTIONS,
+  DEFAULT_SHOWCASE_TIP,
+  PROJECT_DIFFICULTIES,
+  toRepoSlug,
+} from '../utils/constants';
 import { INPUT_LIMITS, sanitizeText } from '../utils/inputSecurity';
 import {
   EmptyStateCard,
@@ -20,7 +26,6 @@ import {
   SurfaceCard,
 } from './ui/Primitives';
 
-const DIFFICULTIES: ProjectDifficulty[] = ['Beginner', 'Intermediate', 'Advanced'];
 const QUICK_TOPICS = [
   'Applied AI Study Assistant',
   'Data Visualization Dashboard',
@@ -28,19 +33,8 @@ const QUICK_TOPICS = [
 ];
 
 function buildStarterReadme(project: ProjectIdea): string {
-  const repoSlug =
-    project.githubGuide?.repoName ||
-    project.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-
-  const sections = project.githubGuide?.readmeSections ?? [
-    'Problem Statement & Motivation',
-    'Architecture & Tech Stack',
-    'Local Setup & Run Instructions',
-    'Demo Output & Key Learnings',
-  ];
+  const repoSlug = project.githubGuide?.repoName || toRepoSlug(project.title);
+  const sections = project.githubGuide?.readmeSections ?? DEFAULT_README_SECTIONS;
 
   return [
     `# ${project.title}`,
@@ -89,6 +83,7 @@ export function ProjectStudioView() {
   const [focusTopic, setFocusTopic] = useState(projectFocusDraft);
   const [viewMode, setViewMode] = useState<'all' | 'saved'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const { loading, slowRequest, error, clearError, run } = useAsyncAction<
     [ProjectDifficulty, string],
     boolean
@@ -99,6 +94,14 @@ export function ProjectStudioView() {
       setFocusTopic(projectFocusDraft);
     }
   }, [projectFocusDraft]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const profile = state.profile;
   if (!profile) return null;
@@ -125,7 +128,10 @@ export function ProjectStudioView() {
     try {
       await navigator.clipboard.writeText(markdown);
       setCopiedId(project.id);
-      window.setTimeout(() => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
         setCopiedId((prev) => (prev === project.id ? null : prev));
       }, 2200);
     } catch {
@@ -167,7 +173,7 @@ export function ProjectStudioView() {
               aria-labelledby="difficulty-label"
               className="inline-flex p-1 bg-slate-900 rounded-lg border border-slate-800"
             >
-              {DIFFICULTIES.map((lvl) => (
+              {PROJECT_DIFFICULTIES.map((lvl) => (
                 <button
                   key={lvl}
                   type="button"
@@ -320,21 +326,9 @@ export function ProjectStudioView() {
       ) : (
         <div className="space-y-5">
           {displayedProjects.map((project) => {
-            const repoName =
-              project.githubGuide?.repoName ||
-              project.title
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, '-')
-                .replace(/^-|-$/g, '');
-            const readmeSections = project.githubGuide?.readmeSections ?? [
-              'Problem Statement & Motivation',
-              'Architecture & Tech Stack',
-              'Local Setup & Run Instructions',
-              'Demo Output & Learnings',
-            ];
-            const showcaseTip =
-              project.githubGuide?.showcaseTip ||
-              'Include clean setup steps, sample output screenshots, and a brief note on challenges solved.';
+            const repoName = project.githubGuide?.repoName || toRepoSlug(project.title);
+            const readmeSections = project.githubGuide?.readmeSections ?? DEFAULT_README_SECTIONS;
+            const showcaseTip = project.githubGuide?.showcaseTip || DEFAULT_SHOWCASE_TIP;
             const isCopied = copiedId === project.id;
 
             return (

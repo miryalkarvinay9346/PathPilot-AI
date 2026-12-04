@@ -245,3 +245,61 @@ test('validateCareerPrepResponse enforces resume/linkedin completeness and sanit
   assert.equal(kit.interviewQuestions.length, 2);
   assert.equal(kit.interviewQuestions[1].category, 'Project');
 });
+
+test('validateAgentResponse validates optional suggestedMilestone and preserves backward compatibility', () => {
+  const withMilestone = validateAgentResponse(
+    {
+      reply: 'Build a linear algebra refresher milestone.',
+      whyUseful: 'Supports PyTorch tensor operations.',
+      suggestedNextAction: 'Review matrix multiplication.',
+      suggestedMilestone: {
+        phase: 'Core skills',
+        title: 'Matrix & Vector Foundations',
+        description: 'Essential linear algebra for ML.',
+        estimatedDuration: '1 week',
+        tasks: ['Review dot products', 'Implement matrix ops in NumPy'],
+      },
+    },
+    2
+  );
+
+  assert.equal(withMilestone.suggestedMilestone?.phase, 'Core skills');
+  assert.equal(withMilestone.suggestedMilestone?.title, 'Matrix & Vector Foundations');
+  assert.equal(withMilestone.suggestedMilestone?.tasks.length, 2);
+
+  const withIncompleteMilestone = validateAgentResponse(
+    {
+      reply: 'Keep learning.',
+      whyUseful: 'Builds momentum.',
+      suggestedMilestone: { title: 'No tasks milestone', tasks: [] },
+    },
+    2
+  );
+  assert.equal(withIncompleteMilestone.suggestedMilestone, undefined);
+});
+
+test('validateRoadmapResponse issues unique milestone and task IDs across rapid consecutive calls', () => {
+  const first = validateRoadmapResponse({
+    milestones: [
+      {
+        phase: 'Foundation',
+        title: 'Milestone A',
+        description: 'Desc A',
+        tasks: ['Task A1'],
+      },
+    ],
+  });
+  const second = validateRoadmapResponse({
+    milestones: [
+      {
+        phase: 'Foundation',
+        title: 'Milestone B',
+        description: 'Desc B',
+        tasks: ['Task B1'],
+      },
+    ],
+  });
+  assert.notEqual(first.milestones[0].id, second.milestones[0].id);
+  assert.notEqual(first.milestones[0].tasks[0].id, second.milestones[0].tasks[0].id);
+});
+

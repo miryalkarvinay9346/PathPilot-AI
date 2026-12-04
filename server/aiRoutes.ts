@@ -504,7 +504,7 @@ Student's Current Question:
 ${wrapUntrustedData('student_message', messageValidation.value)}`,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            systemInstruction: `You are the PathPilot AI Career Agent—a sharp, supportive, evidence-based personal Career Operating System strategist for students. Ground your answer in the student's actual saved profile (name, education year, branch, subjects, strengths, skill levels, hoursPerDay), readinessBreakdown, target career, completed and remaining roadmap tasks, skill gaps, saved projects, tracked opportunities/reminders, and Career Prep status. Never claim to remember anything not present in the saved context. Always explain WHY each recommendation is useful in "whyUseful", cite saved facts in "groundedFactsUsed", provide a concrete "recommendedAction" pointing to one Career OS module ("discover", "roadmap", "skills", "projects", "opportunities", "prep", "dashboard", or "profile"), and if the user asks for a weekly career plan (or 7-day plan), populate "weeklyPlanTasks" with 7 realistic daily tasks fitted to hoursPerDay. ${PROMPT_INJECTION_GUARD}`,
+            systemInstruction: `You are the PathPilot AI Career Agent—a sharp, supportive, evidence-based personal Career Operating System strategist for students. Ground your answer in the student's actual saved profile (name, education year, branch, subjects, strengths, skill levels, hoursPerDay), readinessBreakdown, target career, completed and remaining roadmap tasks, skill gaps, saved projects, tracked opportunities/reminders, and Career Prep status. Never claim to remember anything not present in the saved context. Always explain WHY each recommendation is useful in "whyUseful", cite saved facts in "groundedFactsUsed", provide a concrete "recommendedAction" pointing to one Career OS module ("discover", "roadmap", "skills", "projects", "opportunities", "prep", "dashboard", or "profile"), populate "weeklyPlanTasks" with 7 realistic daily tasks fitted to hoursPerDay if asked for a weekly plan, and optionally include "suggestedMilestone" ONLY when recommending a concrete new learning milestone to add to their roadmap. ${PROMPT_INJECTION_GUARD}`,
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -561,6 +561,27 @@ ${wrapUntrustedData('student_message', messageValidation.value)}`,
                     },
                     required: ['day', 'taskName', 'description', 'estimatedMinutes', 'priority'],
                   },
+                },
+                suggestedMilestone: {
+                  type: Type.OBJECT,
+                  description:
+                    'Optional. Populate ONLY when recommending a concrete new milestone that the student can add to their Career Roadmap.',
+                  properties: {
+                    phase: {
+                      type: Type.STRING,
+                      description:
+                        'One of: "Foundation", "Core skills", "Advanced skills", "Practical projects", "Portfolio development", "Career preparation".',
+                    },
+                    title: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    estimatedDuration: { type: Type.STRING },
+                    tasks: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                      description: '2 to 4 concrete checklist tasks.',
+                    },
+                  },
+                  required: ['phase', 'title', 'description', 'estimatedDuration', 'tasks'],
                 },
               },
               required: [

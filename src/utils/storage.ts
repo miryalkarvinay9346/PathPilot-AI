@@ -23,69 +23,26 @@ import type {
 } from '../types';
 import { createDemoInitialState, createEmptyState } from '../data/demoData';
 import {
+  toRepoSlug,
+  VALID_ACTIVITY_CATEGORIES,
+  VALID_DIFFICULTIES,
+  VALID_OPP_CATEGORIES,
+  VALID_PHASES,
+  VALID_PRIORITIES,
+  VALID_SKILL_STATUSES,
+  VALID_STATUSES,
+  VALID_TABS,
+} from './constants';
+import {
+  isSafeRecordKey,
   sanitizeIsoDate,
   sanitizeSafeExternalUrl,
   sanitizeStudentProfile,
   sanitizeText,
 } from './inputSecurity';
 
-const STORAGE_KEY = 'pathpilot_ai_career_os_v1';
-const ACTIVE_TAB_KEY = 'pathpilot_ai_active_tab_v1';
-
-const VALID_TABS = new Set<NavTab>([
-  'dashboard',
-  'discover',
-  'roadmap',
-  'skills',
-  'projects',
-  'opportunities',
-  'prep',
-  'agent',
-  'profile',
-]);
-
-const VALID_PHASES = new Set<RoadmapPhase>([
-  'Foundation',
-  'Core skills',
-  'Advanced skills',
-  'Practical projects',
-  'Portfolio development',
-  'Career preparation',
-]);
-
-const VALID_STATUSES = new Set<ApplicationStatus>([
-  'Not Applied',
-  'Interested',
-  'Preparing',
-  'Applied',
-]);
-
-const VALID_OPP_CATEGORIES = new Set<OpportunityCategory>([
-  'Hackathon',
-  'Coding Competition',
-  'Internship',
-  'Scholarship',
-  'Workshop',
-  'Buildathon',
-]);
-
-const VALID_DIFFICULTIES = new Set<ProjectDifficulty>([
-  'Beginner',
-  'Intermediate',
-  'Advanced',
-]);
-
-const VALID_PRIORITIES = new Set<PriorityLevel>(['High', 'Medium', 'Low']);
-const VALID_SKILL_STATUSES = new Set<SkillStatus>(['existing', 'developing', 'missing']);
-const VALID_ACTIVITY_CATEGORIES = new Set<ActivityLog['category']>([
-  'profile',
-  'roadmap',
-  'skill',
-  'project',
-  'opportunity',
-  'prep',
-  'agent',
-]);
+export const STORAGE_KEY = 'pathpilot_ai_career_os_v1';
+export const ACTIVE_TAB_KEY = 'pathpilot_ai_active_tab_v1';
 
 export interface StorageWriteResult {
   ok: boolean;
@@ -268,7 +225,7 @@ function sanitizeStoredProjects(raw: unknown): { items: ProjectIdea[]; repaired:
       const showcaseTip = sanitizeText(entry.githubGuide.showcaseTip, 300);
       if (repoName || readmeSections.length > 0 || showcaseTip) {
         githubGuide = {
-          repoName: repoName || title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          repoName: repoName || toRepoSlug(title),
           readmeSections,
           showcaseTip,
         };
@@ -401,6 +358,23 @@ function sanitizeStoredChatMessages(raw: unknown): { items: ChatMessage[]; repai
       ? sanitizeStoredWeeklyPlan(entry.suggestedWeeklyPlan).items
       : undefined;
 
+    let suggestedMilestone: ChatMessage['suggestedMilestone'];
+    if (isPlainRecord(entry.suggestedMilestone)) {
+      const msTitle = sanitizeText(entry.suggestedMilestone.title, 140);
+      const msTasks = sanitizeStringArray(entry.suggestedMilestone.tasks, 6, 160);
+      if (msTitle && msTasks.length > 0) {
+        const msPhase = sanitizeText(entry.suggestedMilestone.phase, 40) as RoadmapPhase;
+        suggestedMilestone = {
+          phase: VALID_PHASES.has(msPhase) ? msPhase : 'Core skills',
+          title: msTitle,
+          description: sanitizeText(entry.suggestedMilestone.description, 400),
+          estimatedDuration:
+            sanitizeText(entry.suggestedMilestone.estimatedDuration, 40) || '1–2 weeks',
+          tasks: msTasks,
+        };
+      }
+    }
+
     items.push({
       id: sanitizeText(entry.id, 80) || `msg-restored-${i}`,
       role: entry.role,
@@ -415,6 +389,9 @@ function sanitizeStoredChatMessages(raw: unknown): { items: ChatMessage[]; repai
         suggestedWeeklyPlan && suggestedWeeklyPlan.length > 0 ? suggestedWeeklyPlan : undefined,
       weeklyPlanApplied:
         typeof entry.weeklyPlanApplied === 'boolean' ? entry.weeklyPlanApplied : undefined,
+      suggestedMilestone,
+      milestoneApplied:
+        typeof entry.milestoneApplied === 'boolean' ? entry.milestoneApplied : undefined,
       timestamp: sanitizeText(entry.timestamp, 60) || new Date().toISOString(),
     });
   }
@@ -589,7 +566,11 @@ export function parseStoredStateJson(raw: string | null): StorageLoadResult {
     const statusById: Record<string, ApplicationStatus> = {};
     if (rawTracking && isPlainRecord(rawTracking.statusById)) {
       for (const [key, val] of Object.entries(rawTracking.statusById)) {
-        if (typeof val === 'string' && VALID_STATUSES.has(val as ApplicationStatus)) {
+        if (
+          isSafeRecordKey(key) &&
+          typeof val === 'string' &&
+          VALID_STATUSES.has(val as ApplicationStatus)
+        ) {
           statusById[key] = val as ApplicationStatus;
         }
       }
@@ -597,6 +578,7 @@ export function parseStoredStateJson(raw: string | null): StorageLoadResult {
     const notesById: Record<string, string> = {};
     if (rawTracking && isPlainRecord(rawTracking.notesById)) {
       for (const [key, val] of Object.entries(rawTracking.notesById)) {
+        if (!isSafeRecordKey(key)) continue;
         const cleaned = sanitizeText(val, 240);
         if (cleaned) notesById[key] = cleaned;
       }
@@ -604,6 +586,7 @@ export function parseStoredStateJson(raw: string | null): StorageLoadResult {
     const reminderById: Record<string, string> = {};
     if (rawTracking && isPlainRecord(rawTracking.reminderById)) {
       for (const [key, val] of Object.entries(rawTracking.reminderById)) {
+        if (!isSafeRecordKey(key)) continue;
         const cleaned = sanitizeIsoDate(val);
         if (cleaned) reminderById[key] = cleaned;
       }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   INPUT_LIMITS,
+  isSafeRecordKey,
   sanitizeAvatarUrl,
   sanitizeChatHistory,
   sanitizeSafeExternalUrl,
@@ -81,3 +82,14 @@ test('sanitizeStringList caps list length and deduplicates case-insensitively', 
   const res = sanitizeStringList(items, 5, 20);
   assert.equal(res.length, 5);
 });
+
+test('isSafeRecordKey rejects prototype-pollution keys and sanitizeAvatarUrl blocks backslashes', () => {
+  assert.equal(isSafeRecordKey('__proto__'), false);
+  assert.equal(isSafeRecordKey('constructor'), false);
+  assert.equal(isSafeRecordKey('prototype'), false);
+  assert.equal(isSafeRecordKey('opp-sample-1'), true);
+
+  assert.equal(sanitizeAvatarUrl('/src/assets/images\\avatar.jpg'), undefined);
+  assert.equal(sanitizeAvatarUrl('/src/assets/foo?bar=1'), undefined);
+});
+

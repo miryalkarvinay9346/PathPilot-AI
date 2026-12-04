@@ -1,5 +1,6 @@
 import type {
   AgentRecommendedAction,
+  AgentSuggestedMilestone,
   CareerPrepKit,
   CareerRecommendation,
   NextBestMove,
@@ -260,6 +261,7 @@ export interface AgentResponse {
   groundedFactsUsed: string[];
   recommendedAction?: AgentRecommendedAction;
   weeklyPlanTasks: WeeklyTask[];
+  suggestedMilestone?: AgentSuggestedMilestone;
 }
 
 export async function sendAgentMessage(

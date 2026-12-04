@@ -1,8 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Bot, CalendarCheck2, CheckCircle2, Send, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Bot,
+  CalendarCheck2,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  MapPinPlus,
+  Send,
+  Trash2,
+} from 'lucide-react';
 import { useCareerOS } from '../context/CareerOSContext';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import {
+  buildDynamicAgentPrompts,
   calculateCareerReadiness,
   calculateRoadmapProgress,
   calculateWeeklyProgress,
@@ -15,6 +28,7 @@ export function CareerAgentView() {
     state,
     sendAgentPrompt,
     applyAgentWeeklyPlan,
+    applyAgentMilestone,
     clearChat,
     setActiveTab,
     practiceSkillInStudio,
@@ -22,12 +36,15 @@ export function CareerAgentView() {
   const [input, setInput] = useState('');
   const [planNotice, setPlanNotice] = useState<'created' | 'proposed' | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [showContextSnapshot, setShowContextSnapshot] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const { loading: sending, slowRequest, error, clearError, run } = useAsyncAction<
     [string],
     { createdWeeklyPlan: boolean; proposedWeeklyPlan: boolean }
   >();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const profile = state.profile;
   const roadmapProgress = useMemo(
@@ -50,30 +67,48 @@ export function CareerAgentView() {
     [state.profile, state.roadmap, state.skillGap, state.projects, state.weeklyPlan]
   );
 
-  const suggestedQuestions = useMemo(() => {
-    const base = [
-      'What should I learn next?',
-      'Am I ready for my target career?',
-      'Which project should I build?',
-      'What skills am I missing?',
-      'How ready am I for internships & resume?',
-      'Create my weekly career plan.',
-    ];
-    if (!profile?.targetCareer.trim()) {
-      return ["I don't know what career or skills to pick—guide me.", ...base.slice(0, 5)];
-    }
-    return base;
-  }, [profile?.targetCareer]);
+  const suggestedQuestions = useMemo(() => buildDynamicAgentPrompts(state), [state]);
+
+  const savedProjectCount = useMemo(
+    () => state.projects.filter((p) => p.saved).length,
+    [state.projects]
+  );
+  const topSkillGaps = useMemo(
+    () =>
+      (state.skillGap?.items ?? [])
+        .filter((i) => i.currentLevel < i.targetLevel)
+        .slice(0, 4)
+        .map((i) => `${i.skill} (${i.currentLevel}/${i.targetLevel})`),
+    [state.skillGap]
+  );
 
   useEffect(() => {
     return () => {
       if (scrollTimerRef.current !== null) {
         window.clearTimeout(scrollTimerRef.current);
       }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
     };
   }, []);
 
   if (!profile) return null;
+
+  const handleCopyAdvice = async (msgId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(msgId);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedMsgId((prev) => (prev === msgId ? null : prev));
+      }, 2200);
+    } catch {
+      setCopiedMsgId(null);
+    }
+  };
 
   const submitQuestion = async (text: string) => {
     if (sending) return;
@@ -148,21 +183,77 @@ export function CareerAgentView() {
               · {profile.hoursPerDay} hrs/day
             </p>
           </div>
-          {state.chatMessages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={clearChat}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap shrink-0"
+              aria-expanded={showContextSnapshot}
+              aria-controls="agent-live-context"
+              onClick={() => setShowContextSnapshot((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 whitespace-nowrap"
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Clear Conversation</span>
+              <span>{showContextSnapshot ? 'Hide Live Context' : 'View Live Context'}</span>
+              {showContextSnapshot ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
             </button>
-          )}
+            {state.chatMessages.length > 0 && (
+              <button
+                type="button"
+                onClick={clearChat}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Clear Conversation</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {showContextSnapshot && (
+          <div
+            id="agent-live-context"
+            className="mt-4 rounded-lg border border-slate-800/90 bg-slate-950/70 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs"
+          >
+            <div>
+              <p className="text-slate-400">Skills &amp; Top Gaps</p>
+              <p className="mt-0.5 text-slate-200">
+                {profile.skills.length} logged ·{' '}
+                {topSkillGaps.length > 0
+                  ? topSkillGaps.join(', ')
+                  : state.skillGap
+                    ? 'All target skills met'
+                    : 'Gap analysis not run yet'}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Roadmap &amp; Weekly Plan</p>
+              <p className="mt-0.5 text-slate-200">
+                {roadmapProgress.completedTasks}/{roadmapProgress.totalTasks} milestone tasks ·{' '}
+                {weeklyProgress.completed}/{weeklyProgress.total} weekly tasks
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Portfolio &amp; Career Prep</p>
+              <p className="mt-0.5 text-slate-200">
+                {savedProjectCount} saved project{savedProjectCount === 1 ? '' : 's'} ·{' '}
+                {state.careerPrep ? 'Prep kit ready' : 'Prep kit not generated'}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Tracked Opportunities</p>
+              <p className="mt-0.5 text-slate-200">
+                {state.opportunityTracking.bookmarkedIds.length} bookmarked ·{' '}
+                {Object.keys(state.opportunityTracking.reminderById ?? {}).length} reminders
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="mt-4 pt-4 border-t border-slate-800/80">
           <p id="suggested-prompts-label" className="text-xs text-slate-400 mb-2">
-            Suggested prompts
+            Suggested prompts (adapted to your current progress)
           </p>
           <div
             role="group"
@@ -272,23 +363,97 @@ export function CareerAgentView() {
                     </div>
                   )}
 
-                  {msg.role === 'assistant' && msg.recommendedAction && (
-                    <div className="pt-1">
+                  {msg.role === 'assistant' && (
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      {msg.recommendedAction && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const action = msg.recommendedAction!;
+                            if (action.targetTab === 'projects' && action.focusSkill) {
+                              practiceSkillInStudio(action.focusSkill);
+                            } else {
+                              setActiveTab(action.targetTab);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 px-3 py-1.5 text-xs font-medium text-cyan-200 transition-colors"
+                        >
+                          <span>{msg.recommendedAction.label}</span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => {
-                          const action = msg.recommendedAction!;
-                          if (action.targetTab === 'projects' && action.focusSkill) {
-                            practiceSkillInStudio(action.focusSkill);
-                          } else {
-                            setActiveTab(action.targetTab);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 px-3 py-1.5 text-xs font-medium text-cyan-200 transition-colors"
+                        onClick={() =>
+                          handleCopyAdvice(
+                            msg.id,
+                            [
+                              msg.content,
+                              msg.whyUseful ? `Why this matters: ${msg.whyUseful}` : '',
+                              msg.suggestedNextAction
+                                ? `Next action: ${msg.suggestedNextAction}`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join('\n\n')
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors"
                       >
-                        <span>{msg.recommendedAction.label}</span>
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        {copiedMsgId === msg.id ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>{copiedMsgId === msg.id ? 'Copied Advice' : 'Copy Advice'}</span>
                       </button>
+                    </div>
+                  )}
+
+                  {msg.role === 'assistant' && msg.suggestedMilestone && (
+                    <div className="rounded-lg border border-cyan-500/30 bg-slate-950/70 p-3.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-200">
+                          <MapPinPlus className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                          <span>
+                            Suggested Roadmap Milestone ({msg.suggestedMilestone.phase} ·{' '}
+                            {msg.suggestedMilestone.estimatedDuration})
+                          </span>
+                        </span>
+                        {msg.milestoneApplied && (
+                          <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Added to Roadmap</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-medium text-slate-100">{msg.suggestedMilestone.title}</p>
+                      <p className="text-slate-400">{msg.suggestedMilestone.description}</p>
+                      <ul className="list-disc list-inside space-y-0.5 text-[11px] text-slate-300">
+                        {msg.suggestedMilestone.tasks.map((t, idx) => (
+                          <li key={idx}>{t}</li>
+                        ))}
+                      </ul>
+                      <div className="pt-1">
+                        {msg.milestoneApplied ? (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('roadmap')}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 px-3 py-1.5 font-medium text-cyan-100"
+                          >
+                            <span>View Roadmap</span>
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => applyAgentMilestone(msg.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 px-3 py-1.5 font-medium text-white"
+                          >
+                            <span>Add Milestone to Roadmap</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
 

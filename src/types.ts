@@ -173,6 +173,14 @@ export interface AgentRecommendedAction {
   focusSkill?: string;
 }
 
+export interface AgentSuggestedMilestone {
+  phase: RoadmapPhase;
+  title: string;
+  description: string;
+  estimatedDuration: string;
+  tasks: string[];
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -184,6 +192,8 @@ export interface ChatMessage {
   recommendedAction?: AgentRecommendedAction;
   suggestedWeeklyPlan?: WeeklyTask[];
   weeklyPlanApplied?: boolean;
+  suggestedMilestone?: AgentSuggestedMilestone;
+  milestoneApplied?: boolean;
 }
 
 export interface ActivityLog {

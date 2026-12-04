@@ -1,5 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, BookOpen, CheckSquare, Map, Plus, RefreshCw, Square, X } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarPlus,
+  Check,
+  CheckSquare,
+  Map,
+  Plus,
+  RefreshCw,
+  Square,
+  X,
+} from 'lucide-react';
 import { useCareerOS } from '../context/CareerOSContext';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import type { RoadmapPhase } from '../types';
@@ -19,8 +30,14 @@ import {
 } from './ui/Primitives';
 
 export function RoadmapView() {
-  const { state, generateRoadmap, addRoadmapMilestone, toggleRoadmapTask, setActiveTab } =
-    useCareerOS();
+  const {
+    state,
+    generateRoadmap,
+    addRoadmapMilestone,
+    toggleRoadmapTask,
+    scheduleFocusTask,
+    setActiveTab,
+  } = useCareerOS();
   const [selectedPhase, setSelectedPhase] = useState<'All' | RoadmapPhase>('All');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newPhase, setNewPhase] = useState<RoadmapPhase>('Foundation');
@@ -445,6 +462,20 @@ export function RoadmapView() {
             ) : undefined
           }
         />
+      ) : filteredMilestones.length === 0 ? (
+        <EmptyStateCard
+          title={`No milestones in "${selectedPhase}" yet`}
+          description="Try selecting All Phases above, or add a custom milestone to this phase."
+          action={
+            <button
+              type="button"
+              onClick={() => setSelectedPhase('All')}
+              className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2 text-xs font-medium text-slate-200 transition-colors"
+            >
+              Show All Phases
+            </button>
+          }
+        />
       ) : (
         <div className="space-y-4">
           {filteredMilestones.map((ms, index) => {
@@ -498,40 +529,84 @@ export function RoadmapView() {
                   <div className="lg:col-span-7 space-y-2">
                     <p className="text-xs font-medium text-slate-300">Actionable Milestones</p>
                     <div className="divide-y divide-slate-800/70">
-                      {ms.tasks.map((task) => (
-                        <div key={task.id} className="py-2.5 flex items-start gap-3">
-                          <button
-                            type="button"
-                            role="checkbox"
-                            aria-checked={task.completed}
-                            onClick={() => toggleRoadmapTask(ms.id, task.id)}
-                            aria-label={
-                              task.completed
-                                ? `Mark "${task.title}" incomplete`
-                                : `Mark "${task.title}" complete`
-                            }
-                            className="p-1 -m-1 mt-0 text-slate-400 hover:text-cyan-400 shrink-0 rounded"
-                          >
-                            {task.completed ? (
-                              <CheckSquare className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                            ) : (
-                              <Square className="h-4 w-4" aria-hidden="true" />
+                      {ms.tasks.map((task) => {
+                        const scheduledInWeek =
+                          !task.completed &&
+                          state.weeklyPlan.some(
+                            (w) =>
+                              !w.completed &&
+                              w.taskName.trim().toLowerCase() === task.title.trim().toLowerCase()
+                          );
+
+                        return (
+                          <div key={task.id} className="py-2.5 flex items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={task.completed}
+                                onClick={() => toggleRoadmapTask(ms.id, task.id)}
+                                aria-label={
+                                  task.completed
+                                    ? `Mark "${task.title}" incomplete`
+                                    : `Mark "${task.title}" complete`
+                                }
+                                className="p-1 -m-1 mt-0 text-slate-400 hover:text-cyan-400 shrink-0 rounded"
+                              >
+                                {task.completed ? (
+                                  <CheckSquare className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                                ) : (
+                                  <Square className="h-4 w-4" aria-hidden="true" />
+                                )}
+                              </button>
+                              <span
+                                className={`text-sm ${
+                                  task.completed
+                                    ? 'line-through text-slate-400'
+                                    : 'text-slate-200'
+                                }`}
+                              >
+                                <span className="sr-only">
+                                  {task.completed ? 'Completed: ' : ''}
+                                </span>
+                                {task.title}
+                              </span>
+                            </div>
+                            {!task.completed && (
+                              scheduledInWeek ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('dashboard')}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200 whitespace-nowrap shrink-0 mt-0.5"
+                                >
+                                  <Check className="h-3 w-3" aria-hidden="true" />
+                                  <span>In Weekly Plan</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    scheduleFocusTask({
+                                      taskName: task.title,
+                                      description: `${ms.phase}: ${ms.title}`,
+                                      estimatedMinutes: Math.min(
+                                        60,
+                                        Math.round(profile.hoursPerDay * 60)
+                                      ),
+                                      priority: 'High',
+                                    })
+                                  }
+                                  aria-label={`Schedule "${task.title}" in Weekly Plan`}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 mt-0.5"
+                                >
+                                  <CalendarPlus className="h-3 w-3" aria-hidden="true" />
+                                  <span>Focus This Week</span>
+                                </button>
+                              )
                             )}
-                          </button>
-                          <span
-                            className={`text-sm ${
-                              task.completed
-                                ? 'line-through text-slate-400'
-                                : 'text-slate-200'
-                            }`}
-                          >
-                            <span className="sr-only">
-                              {task.completed ? 'Completed: ' : ''}
-                            </span>
-                            {task.title}
-                          </span>
-                        </div>
-                      ))}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
